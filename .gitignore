@@ -1,0 +1,22 @@
+
+# Entornos virtuales
+venv/
+.venv/
+
+# Archivos temporales de Python
+__pycache__/
+*.py[cod]
+
+# Variables de entorno y secretos
+.env
+
+# Bases de datos locales y datos de prueba
+*.db
+*.sqlite
+*.sqlite3
+
+# Registros de ejecución
+*.log
+
+# Configuración del editor
+.vscode/
