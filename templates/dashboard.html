@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Panel · DermaCare Manager{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1>Hola, {{ usuario.nombre_completo }}</h1>
+  <p>
+    Has iniciado sesión como <strong>{{ usuario.nombre_usuario }}</strong>
+    con el rol <strong>{{ usuario.rol }}</strong>.
+  </p>
+  <p class="muted">El panel de gestión se implementará en las siguientes fases.</p>
+</section>
+{% endblock %}

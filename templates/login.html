@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Iniciar sesión · DermaCare Manager{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1>Iniciar sesión</h1>
+  <p class="muted">Accede con tu cuenta de la clínica.</p>
+
+  <form method="post" action="{{ url_for('login') }}">
+    <input type="hidden" name="next" value="{{ request.form.get('next') or request.args.get('next', '') }}">
+
+    <label for="nombre_usuario">Usuario</label>
+    <input id="nombre_usuario" name="nombre_usuario" type="text"
+           placeholder="{{ nombre_usuario or '' }}" required autofocus
+           autocomplete="username">
+
+    <label for="contrasena">Contraseña</label>
+    <input id="contrasena" name="contrasena" type="password" required
+           autocomplete="current-password">
+
+    <button type="submit">Entrar</button>
+  </form>
+</section>
+{% endblock %}
