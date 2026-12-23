@@ -3,12 +3,15 @@
 {% block title %}Panel · DermaCare Manager{% endblock %}
 
 {% block content %}
-<section class="card">
+<section class="card media">
   <h1>Hola, {{ usuario.nombre_completo }}</h1>
   <p>
     Has iniciado sesión como <strong>{{ usuario.nombre_usuario }}</strong>
     con el rol <strong>{{ usuario.rol }}</strong>.
   </p>
-  <p class="muted">El panel de gestión se implementará en las siguientes fases.</p>
+  <div class="acciones-principales">
+    <a class="boton" href="{{ url_for('pacientes') }}">Gestionar pacientes</a>
+    <a class="boton" href="{{ url_for('citas') }}">Agenda de citas</a>
+  </div>
 </section>
 {% endblock %}

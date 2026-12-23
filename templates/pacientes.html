@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+
+{% block title %}Pacientes · DermaCare Manager{% endblock %}
+
+{% block content %}
+<div class="encabezado">
+  <h1>Pacientes</h1>
+  <p class="muted">
+    {{ pacientes|length }} paciente(s) activo(s)
+    {% if q %}para la búsqueda «{{ q }}»{% endif %}
+  </p>
+</div>
+
+<section class="card">
+  <form method="get" action="{{ url_for('pacientes') }}" class="barra-busqueda">
+    <label for="q" class="muted">Buscar paciente</label>
+    <input id="q" name="q" type="search" value="{{ q }}"
+           placeholder="Documento, nombre, apellido, teléfono o correo">
+    <button type="submit">Buscar</button>
+    {% if q %}
+      <a class="boton secundario" href="{{ url_for('pacientes') }}">Limpiar</a>
+    {% endif %}
+  </form>
+</section>
+
+<section class="card" id="form-paciente">
+  <h2>{% if paciente_editar %}Editar paciente{% else %}Nuevo paciente{% endif %}</h2>
+  <form method="post"
+        action="{% if paciente_editar %}{{ url_for('editar_paciente', paciente_id=paciente_editar.id, q=q or None) }}{% else %}{{ url_for('pacientes') }}{% endif %}">
+    <div class="form-grid">
+      <div class="campo">
+        <label for="documento">Documento *</label>
+        <input id="documento" name="documento" type="text" maxlength="30"
+               value="{{ valores.documento }}" required>
+      </div>
+      <div class="campo">
+        <label for="nombres">Nombres *</label>
+        <input id="nombres" name="nombres" type="text" maxlength="100"
+               value="{{ valores.nombres }}" required>
+      </div>
+      <div class="campo">
+        <label for="apellidos">Apellidos *</label>
+        <input id="apellidos" name="apellidos" type="text" maxlength="100"
+               value="{{ valores.apellidos }}" required>
+      </div>
+      <div class="campo">
+        <label for="fecha_nacimiento">Fecha de nacimiento</label>
+        <input id="fecha_nacimiento" name="fecha_nacimiento" type="date"
+               value="{{ valores.fecha_nacimiento }}">
+      </div>
+      <div class="campo">
+        <label for="telefono">Teléfono</label>
+        <input id="telefono" name="telefono" type="tel" maxlength="30"
+               value="{{ valores.telefono }}">
+      </div>
+      <div class="campo">
+        <label for="correo">Correo electrónico</label>
+        <input id="correo" name="correo" type="email" maxlength="120"
+               value="{{ valores.correo }}">
+      </div>
+      <div class="campo ancho">
+        <label for="direccion">Dirección</label>
+        <input id="direccion" name="direccion" type="text" maxlength="255"
+               value="{{ valores.direccion }}">
+      </div>
+    </div>
+
+    <div class="acciones">
+      <button type="submit">
+        {% if paciente_editar %}Guardar cambios{% else %}Registrar paciente{% endif %}
+      </button>
+      {% if paciente_editar %}
+        <a class="boton secundario" href="{{ url_for('pacientes', q=q or None) }}">Cancelar edición</a>
+      {% endif %}
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Listado</h2>
+  {% if pacientes %}
+    <div class="tabla-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Documento</th>
+            <th>Paciente</th>
+            <th>Fecha nac.</th>
+            <th>Teléfono</th>
+            <th>Correo</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in pacientes %}
+            <tr>
+              <td>{{ p.documento }}</td>
+              <td>{{ p.apellidos }}, {{ p.nombres }}</td>
+              <td>{{ p.fecha_nacimiento or '—' }}</td>
+              <td>{{ p.telefono or '—' }}</td>
+              <td>{{ p.correo or '—' }}</td>
+              <td>
+                <div class="acciones-fila">
+                  <a class="boton secundario pequeno"
+                     href="{{ url_for('pacientes', editar=p.id, q=q or None) }}#form-paciente">Editar</a>
+                  <form method="post"
+                        action="{{ url_for('eliminar_paciente', paciente_id=p.id, q=q or None) }}"
+                        onsubmit="return confirm('¿Eliminar este paciente?');">
+                    <button type="submit" class="boton peligro pequeno">Eliminar</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">
+      {% if q %}No hay pacientes activos que coincidan con la búsqueda.{% else %}Todavía no hay pacientes registrados.{% endif %}
+    </p>
+  {% endif %}
+</section>
+{% endblock %}

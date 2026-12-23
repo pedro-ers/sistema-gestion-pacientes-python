@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+
+{% block title %}Citas · DermaCare Manager{% endblock %}
+
+{% block content %}
+<div class="encabezado">
+  <h1>Agenda de citas</h1>
+  <p class="muted">{{ citas|length }} cita(s) mostrada(s)</p>
+</div>
+
+<section class="card">
+  <form method="get" action="{{ url_for('citas') }}" class="filtros">
+    <div class="campo">
+      <label for="q">Paciente</label>
+      <input id="q" name="q" type="search" value="{{ filtros.q }}"
+             placeholder="Documento o nombre">
+    </div>
+    <div class="campo">
+      <label for="estado">Estado</label>
+      <select id="estado" name="estado">
+        <option value="">Todas</option>
+        {% for e in ['Programada', 'Completada', 'Cancelada'] %}
+          <option value="{{ e }}" {% if filtros.estado == e %}selected{% endif %}>{{ e }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="campo">
+      <label for="medico_id">Médico</label>
+      <select id="medico_id" name="medico_id">
+        <option value="">Todos</option>
+        {% for m in medicos %}
+          <option value="{{ m.id }}" {% if filtros.medico_id == m.id|string %}selected{% endif %}>{{ m.nombre_completo }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="campo">
+      <label for="fecha">Fecha</label>
+      <input id="fecha" name="fecha" type="date" value="{{ filtros.fecha }}">
+    </div>
+    <div class="acciones">
+      <button type="submit">Filtrar</button>
+      <a class="boton secundario" href="{{ url_for('citas') }}">Limpiar</a>
+    </div>
+  </form>
+</section>
+
+<section class="card" id="form-cita">
+  <h2>{% if cita_editar %}Reprogramar cita{% else %}Nueva cita{% endif %}</h2>
+
+  {% if not medicos %}
+    <p class="aviso">No hay médicos activos. Crea o activa un usuario con rol <strong>medico</strong> para poder agendar citas.</p>
+  {% elif not pacientes %}
+    <p class="aviso">No hay pacientes activos. Registra primero un paciente en <a href="{{ url_for('pacientes') }}">Pacientes</a>.</p>
+  {% else %}
+    <form method="post"
+          action="{% if cita_editar %}{{ url_for('editar_cita', cita_id=cita_editar.id) }}{% else %}{{ url_for('citas') }}{% endif %}">
+      <div class="form-grid">
+        <div class="campo">
+          <label for="paciente_id">Paciente *</label>
+          <select id="paciente_id" name="paciente_id" required>
+            <option value="">Selecciona un paciente</option>
+            {% for p in pacientes %}
+              <option value="{{ p.id }}" {% if valores.paciente_id == p.id|string %}selected{% endif %}>
+                {{ p.apellidos }}, {{ p.nombres }} ({{ p.documento }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="campo">
+          <label for="medico_id">Médico *</label>
+          <select id="medico_id" name="medico_id" required>
+            <option value="">Selecciona un médico</option>
+            {% for m in medicos %}
+              <option value="{{ m.id }}" {% if valores.medico_id == m.id|string %}selected{% endif %}>
+                {{ m.nombre_completo }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="campo">
+          <label for="fecha_hora">Fecha y hora *</label>
+          <input id="fecha_hora" name="fecha_hora" type="datetime-local"
+                 value="{{ valores.fecha_hora }}" required>
+        </div>
+        <div class="campo">
+          <label for="duracion_minutos">Duración (minutos)</label>
+          <input id="duracion_minutos" name="duracion_minutos" type="number"
+                 min="1" max="480" step="1" value="{{ valores.duracion_minutos }}">
+        </div>
+        <div class="campo ancho">
+          <label for="motivo">Motivo</label>
+          <textarea id="motivo" name="motivo" maxlength="255">{{ valores.motivo }}</textarea>
+        </div>
+      </div>
+
+      <div class="acciones">
+        <button type="submit">
+          {% if cita_editar %}Guardar cambios{% else %}Registrar cita{% endif %}
+        </button>
+        {% if cita_editar %}
+          <a class="boton secundario"
+             href="{{ url_for('citas', estado=filtros.estado or None, medico_id=filtros.medico_id or None, fecha=filtros.fecha or None, q=filtros.q or None) }}">Cancelar edición</a>
+        {% endif %}
+      </div>
+    </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Listado</h2>
+  {% if citas %}
+    <div class="tabla-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Fecha y hora</th>
+            <th>Paciente</th>
+            <th>Médico</th>
+            <th>Duración</th>
+            <th>Motivo</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in citas %}
+            <tr>
+              <td>{{ c.fecha_hora[:16] }}</td>
+              <td>
+                {{ c.paciente_apellidos }}, {{ c.paciente_nombres }}
+                <br><span class="muted">{{ c.paciente_documento }}</span>
+              </td>
+              <td>{{ c.medico_nombre }}</td>
+              <td>{{ c.duracion_minutos }} min</td>
+              <td>{{ c.motivo or '—' }}</td>
+              <td><span class="badge {{ c.estado|lower }}">{{ c.estado }}</span></td>
+              <td>
+                {% if c.estado == 'Programada' %}
+                  <div class="acciones-fila">
+                    <a class="boton secundario pequeno"
+                       href="{{ url_for('citas', editar=c.id, estado=filtros.estado or None, medico_id=filtros.medico_id or None, fecha=filtros.fecha or None, q=filtros.q or None) }}#form-cita">Editar</a>
+                    <form method="post" action="{{ url_for('cambiar_estado_cita', cita_id=c.id) }}"
+                          onsubmit="return confirm('¿Marcar esta cita como completada?');">
+                      <input type="hidden" name="estado" value="Completada">
+                      <button type="submit" class="boton pequeno">Completar</button>
+                    </form>
+                    <form method="post" action="{{ url_for('cambiar_estado_cita', cita_id=c.id) }}"
+                          onsubmit="return confirm('¿Cancelar esta cita? El horario quedará libre.');">
+                      <input type="hidden" name="estado" value="Cancelada">
+                      <button type="submit" class="boton peligro pequeno">Cancelar</button>
+                    </form>
+                  </div>
+                {% else %}
+                  <span class="muted">—</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">No hay citas para los filtros seleccionados.</p>
+  {% endif %}
+</section>
+{% endblock %}

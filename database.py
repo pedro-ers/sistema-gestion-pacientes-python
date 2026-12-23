@@ -50,9 +50,14 @@ CREATE TABLE IF NOT EXISTS citas (
     FOREIGN KEY (paciente_id) REFERENCES pacientes (id)
         ON UPDATE CASCADE ON DELETE RESTRICT,
     FOREIGN KEY (medico_id) REFERENCES usuarios (id)
-        ON UPDATE CASCADE ON DELETE RESTRICT,
-    UNIQUE (medico_id, fecha_hora)
+        ON UPDATE CASCADE ON DELETE RESTRICT
 );
+
+-- Una cita cancelada libera el horario: la unicidad solo se exige entre citas
+-- no canceladas. El solapamiento parcial lo valida cita_service.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_citas_medico_fecha_activa
+    ON citas (medico_id, fecha_hora)
+    WHERE estado <> 'Cancelada';
 """
 
 
