@@ -5,11 +5,14 @@ se busca, dentro de una transacción ``BEGIN IMMEDIATE``, cualquier cita no
 cancelada del mismo médico cuyo intervalo se solape con el nuevo.
 """
 
+import logging
 import re
 import sqlite3
 from datetime import datetime, timedelta
 
 from database import get_connection
+
+logger = logging.getLogger(__name__)
 
 ESTADOS_VALIDOS = ("Programada", "Completada", "Cancelada")
 DURACION_POR_DEFECTO = 30
@@ -237,12 +240,18 @@ def crear_cita(
     Devuelve el id de la cita creada. Lanza ``ConflictoHorarioError`` si el
     médico ya tiene una cita no cancelada que se solapa.
     """
-    paciente_id = _a_entero_positivo(paciente_id, "El paciente")
-    medico_id = _a_entero_positivo(medico_id, "El médico")
-    inicio, inicio_iso = _normalizar_fecha_hora(fecha_hora)
-    duracion = _normalizar_duracion(duracion_minutos)
-    fin_iso = (inicio + timedelta(minutes=duracion)).strftime("%Y-%m-%d %H:%M:%S")
-    motivo = _normalizar_motivo(motivo)
+    try:
+        paciente_id = _a_entero_positivo(paciente_id, "El paciente")
+        medico_id = _a_entero_positivo(medico_id, "El médico")
+        inicio, inicio_iso = _normalizar_fecha_hora(fecha_hora)
+        duracion = _normalizar_duracion(duracion_minutos)
+        fin_iso = (inicio + timedelta(minutes=duracion)).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+        motivo = _normalizar_motivo(motivo)
+    except CitaError as error:
+        logger.warning("Cita rechazada: %s", error)
+        raise
 
     conn = get_connection()
     try:
@@ -264,20 +273,62 @@ def crear_cita(
             """,
             (paciente_id, medico_id, inicio_iso, duracion, motivo),
         )
+        cita_id = cursor.lastrowid
         conn.commit()
-        return cursor.lastrowid
     except sqlite3.IntegrityError as error:
         conn.rollback()
         if "UNIQUE" in str(error):
+            logger.warning(
+                "Conflicto de horario al crear cita medico_id=%s fecha_hora=%s",
+                medico_id,
+                inicio_iso,
+            )
             raise ConflictoHorarioError(
                 "El médico ya tiene una cita en ese horario."
             ) from error
+        logger.exception(
+            "Error de integridad al crear cita paciente_id=%s medico_id=%s "
+            "fecha_hora=%s",
+            paciente_id,
+            medico_id,
+            inicio_iso,
+        )
+        raise
+    except ConflictoHorarioError as error:
+        conn.rollback()
+        logger.warning(
+            "Conflicto de horario al crear cita medico_id=%s fecha_hora=%s: %s",
+            medico_id,
+            inicio_iso,
+            error,
+        )
+        raise
+    except CitaError as error:
+        conn.rollback()
+        logger.warning("Cita rechazada: %s", error)
         raise
     except Exception:
         conn.rollback()
+        logger.exception(
+            "Error inesperado al crear cita paciente_id=%s medico_id=%s "
+            "fecha_hora=%s",
+            paciente_id,
+            medico_id,
+            inicio_iso,
+        )
         raise
     finally:
         conn.close()
+
+    logger.info(
+        "Cita creada id=%s paciente_id=%s medico_id=%s fecha_hora=%s duracion=%s",
+        cita_id,
+        paciente_id,
+        medico_id,
+        inicio_iso,
+        duracion,
+    )
+    return cita_id
 
 
 def actualizar_cita(
@@ -289,13 +340,19 @@ def actualizar_cita(
     duracion_minutos=DURACION_POR_DEFECTO,
 ):
     """Reprograma una cita en estado Programada, con la misma validación."""
-    cita_id = _a_entero_positivo(cita_id, "La cita")
-    paciente_id = _a_entero_positivo(paciente_id, "El paciente")
-    medico_id = _a_entero_positivo(medico_id, "El médico")
-    inicio, inicio_iso = _normalizar_fecha_hora(fecha_hora)
-    duracion = _normalizar_duracion(duracion_minutos)
-    fin_iso = (inicio + timedelta(minutes=duracion)).strftime("%Y-%m-%d %H:%M:%S")
-    motivo = _normalizar_motivo(motivo)
+    try:
+        cita_id = _a_entero_positivo(cita_id, "La cita")
+        paciente_id = _a_entero_positivo(paciente_id, "El paciente")
+        medico_id = _a_entero_positivo(medico_id, "El médico")
+        inicio, inicio_iso = _normalizar_fecha_hora(fecha_hora)
+        duracion = _normalizar_duracion(duracion_minutos)
+        fin_iso = (inicio + timedelta(minutes=duracion)).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+        motivo = _normalizar_motivo(motivo)
+    except CitaError as error:
+        logger.warning("Reprogramación rechazada: %s", error)
+        raise
 
     conn = get_connection()
     try:
@@ -334,15 +391,63 @@ def actualizar_cita(
     except sqlite3.IntegrityError as error:
         conn.rollback()
         if "UNIQUE" in str(error):
+            logger.warning(
+                "Conflicto de horario al reprogramar cita id=%s medico_id=%s "
+                "fecha_hora=%s",
+                cita_id,
+                medico_id,
+                inicio_iso,
+            )
             raise ConflictoHorarioError(
                 "El médico ya tiene una cita en ese horario."
             ) from error
+        logger.exception(
+            "Error de integridad al reprogramar cita id=%s paciente_id=%s "
+            "medico_id=%s fecha_hora=%s",
+            cita_id,
+            paciente_id,
+            medico_id,
+            inicio_iso,
+        )
+        raise
+    except ConflictoHorarioError as error:
+        conn.rollback()
+        logger.warning(
+            "Conflicto de horario al reprogramar cita id=%s medico_id=%s "
+            "fecha_hora=%s: %s",
+            cita_id,
+            medico_id,
+            inicio_iso,
+            error,
+        )
+        raise
+    except CitaError as error:
+        conn.rollback()
+        logger.warning("Reprogramación rechazada id=%s: %s", cita_id, error)
         raise
     except Exception:
         conn.rollback()
+        logger.exception(
+            "Error inesperado al reprogramar cita id=%s paciente_id=%s "
+            "medico_id=%s fecha_hora=%s",
+            cita_id,
+            paciente_id,
+            medico_id,
+            inicio_iso,
+        )
         raise
     finally:
         conn.close()
+
+    logger.info(
+        "Cita reprogramada id=%s paciente_id=%s medico_id=%s fecha_hora=%s "
+        "duracion=%s",
+        cita_id,
+        paciente_id,
+        medico_id,
+        inicio_iso,
+        duracion,
+    )
 
 
 def cambiar_estado_cita(cita_id, nuevo_estado):
@@ -352,9 +457,13 @@ def cambiar_estado_cita(cita_id, nuevo_estado):
     Completada y Cancelada son estados finales. Repetir el mismo estado no
     produce cambios.
     """
-    cita_id = _a_entero_positivo(cita_id, "La cita")
-    if nuevo_estado not in ESTADOS_VALIDOS:
-        raise CitaError("El estado indicado no es válido.")
+    try:
+        cita_id = _a_entero_positivo(cita_id, "La cita")
+        if nuevo_estado not in ESTADOS_VALIDOS:
+            raise CitaError("El estado indicado no es válido.")
+    except CitaError as error:
+        logger.warning("Cambio de estado rechazado: %s", error)
+        raise
 
     conn = get_connection()
     try:
@@ -368,6 +477,11 @@ def cambiar_estado_cita(cita_id, nuevo_estado):
         estado_actual = fila["estado"]
         if estado_actual == nuevo_estado:
             conn.rollback()
+            logger.info(
+                "Estado de cita sin cambios id=%s estado=%s",
+                cita_id,
+                nuevo_estado,
+            )
             return
         if estado_actual != "Programada":
             raise CitaError(
@@ -379,8 +493,30 @@ def cambiar_estado_cita(cita_id, nuevo_estado):
             (nuevo_estado, cita_id),
         )
         conn.commit()
+    except CitaError as error:
+        conn.rollback()
+        logger.warning(
+            "Cambio de estado rechazado id=%s estado_solicitado=%s: %s",
+            cita_id,
+            nuevo_estado,
+            error,
+        )
+        raise
     except Exception:
         conn.rollback()
+        logger.exception(
+            "Error inesperado al cambiar estado de cita id=%s "
+            "estado_solicitado=%s",
+            cita_id,
+            nuevo_estado,
+        )
         raise
     finally:
         conn.close()
+
+    logger.info(
+        "Estado de cita actualizado id=%s: %s -> %s",
+        cita_id,
+        estado_actual,
+        nuevo_estado,
+    )

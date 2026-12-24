@@ -4,12 +4,14 @@ Contiene la configuración de Flask, las rutas de autenticación, el middleware
 de protección y el arranque de la aplicación.
 """
 
+import logging
 import os
 from datetime import datetime
 from urllib.parse import urlparse
 
 from flask import (
     Flask,
+    Response,
     flash,
     g,
     redirect,
@@ -20,7 +22,34 @@ from flask import (
 )
 
 from database import init_db
-from services import auth_service, cita_service, paciente_service
+from services import auth_service, cita_service, paciente_service, reporte_service
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_LOG = os.path.join(BASE_DIR, "app.log")
+
+
+def configurar_logging():
+    """Configura el logger raíz para registrar en ``app.log`` una sola vez."""
+    ruta_log = os.path.abspath(APP_LOG)
+    root_logger = logging.getLogger()
+    ya_configurado = any(
+        isinstance(handler, logging.FileHandler)
+        and os.path.abspath(handler.baseFilename) == ruta_log
+        for handler in root_logger.handlers
+    )
+    if not ya_configurado:
+        root_logger.setLevel(logging.INFO)
+        formatter = logging.Formatter(
+            "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+        )
+        file_handler = logging.FileHandler(ruta_log, encoding="utf-8")
+        file_handler.setFormatter(formatter)
+        root_logger.addHandler(file_handler)
+    # Las peticiones HTTP normales de Werkzeug no aportan al log de negocio.
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+
+
+configurar_logging()
 
 app = Flask(__name__)
 
@@ -349,6 +378,34 @@ def cambiar_estado_cita(cita_id):
     else:
         flash(f"Estado de la cita actualizado a {nuevo_estado}.", "success")
     return redirect(url_for("citas"))
+
+
+# ---------------------------------------------------------------------------
+# Reportes
+# ---------------------------------------------------------------------------
+
+@app.route("/reportes/agenda.csv")
+def exportar_agenda():
+    fecha = request.args.get("fecha")
+    try:
+        nombre_archivo, contenido = reporte_service.generar_csv_agenda(fecha)
+    except reporte_service.ReporteError as error:
+        flash(str(error), "error")
+        return redirect(url_for("citas"))
+    except Exception:
+        app.logger.exception(
+            "Error inesperado al exportar la agenda diaria fecha=%r", fecha
+        )
+        flash("No se pudo generar el reporte de la agenda.", "error")
+        return redirect(url_for("citas"))
+
+    return Response(
+        contenido.encode("utf-8"),
+        content_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre_archivo}"'
+        },
+    )
 
 
 if __name__ == "__main__":

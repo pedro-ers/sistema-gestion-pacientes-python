@@ -4,11 +4,14 @@ Los pacientes nunca se borran físicamente: se marca ``activo = 0`` para que
 desaparezcan de los listados y búsquedas, conservando su historial de citas.
 """
 
+import logging
 import re
 import sqlite3
 from datetime import date
 
 from database import get_connection
+
+logger = logging.getLogger(__name__)
 
 _CORREO_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -153,7 +156,11 @@ def obtener_paciente(paciente_id):
 
 def crear_paciente(datos):
     """Crea un paciente activo y devuelve su id."""
-    datos = _normalizar_datos(datos)
+    try:
+        datos = _normalizar_datos(datos)
+    except PacienteError as error:
+        logger.warning("Paciente rechazado: %s", error)
+        raise
 
     conn = get_connection()
     try:
@@ -173,22 +180,48 @@ def crear_paciente(datos):
                 datos["direccion"],
             ),
         )
+        paciente_id = cursor.lastrowid
         conn.commit()
-        return cursor.lastrowid
     except sqlite3.IntegrityError as error:
         conn.rollback()
         if "pacientes.documento" in str(error):
+            logger.warning(
+                "Paciente rechazado: documento duplicado documento=%s",
+                datos["documento"],
+            )
             raise PacienteError(
                 "Ya existe un paciente registrado con ese documento."
             ) from error
+        logger.exception(
+            "Error de integridad al crear paciente documento=%s",
+            datos["documento"],
+        )
+        raise
+    except Exception:
+        conn.rollback()
+        logger.exception(
+            "Error inesperado al crear paciente documento=%s",
+            datos["documento"],
+        )
         raise
     finally:
         conn.close()
 
+    logger.info(
+        "Paciente creado id=%s documento=%s", paciente_id, datos["documento"]
+    )
+    return paciente_id
+
 
 def actualizar_paciente(paciente_id, datos):
     """Actualiza un paciente activo. No permite editar pacientes eliminados."""
-    datos = _normalizar_datos(datos)
+    try:
+        datos = _normalizar_datos(datos)
+    except PacienteError as error:
+        logger.warning(
+            "Actualización de paciente rechazada id=%s: %s", paciente_id, error
+        )
+        raise
 
     conn = get_connection()
     try:
@@ -212,17 +245,47 @@ def actualizar_paciente(paciente_id, datos):
         )
         if cursor.rowcount == 0:
             conn.rollback()
+            logger.warning(
+                "Actualización de paciente rechazada id=%s: "
+                "no existe o está eliminado",
+                paciente_id,
+            )
             raise PacienteError("El paciente no existe o está eliminado.")
         conn.commit()
     except sqlite3.IntegrityError as error:
         conn.rollback()
         if "pacientes.documento" in str(error):
+            logger.warning(
+                "Actualización de paciente rechazada id=%s: "
+                "documento duplicado documento=%s",
+                paciente_id,
+                datos["documento"],
+            )
             raise PacienteError(
                 "Ya existe otro paciente registrado con ese documento."
             ) from error
+        logger.exception(
+            "Error de integridad al actualizar paciente id=%s documento=%s",
+            paciente_id,
+            datos["documento"],
+        )
+        raise
+    except PacienteError:
+        raise
+    except Exception:
+        conn.rollback()
+        logger.exception(
+            "Error inesperado al actualizar paciente id=%s", paciente_id
+        )
         raise
     finally:
         conn.close()
+
+    logger.info(
+        "Paciente actualizado id=%s documento=%s",
+        paciente_id,
+        datos["documento"],
+    )
 
 
 def eliminar_paciente(paciente_id):
@@ -235,7 +298,22 @@ def eliminar_paciente(paciente_id):
         )
         if cursor.rowcount == 0:
             conn.rollback()
+            logger.warning(
+                "Eliminación de paciente rechazada id=%s: "
+                "no existe o ya está eliminado",
+                paciente_id,
+            )
             raise PacienteError("El paciente no existe o ya está eliminado.")
         conn.commit()
+    except PacienteError:
+        raise
+    except Exception:
+        conn.rollback()
+        logger.exception(
+            "Error inesperado al eliminar paciente id=%s", paciente_id
+        )
+        raise
     finally:
         conn.close()
+
+    logger.info("Paciente eliminado lógicamente id=%s", paciente_id)
